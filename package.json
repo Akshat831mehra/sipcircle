@@ -1,0 +1,29 @@
+{
+  "name": "sipcircle",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SipCircle — Jaipur's multi-café coffee membership platform",
+  "workspaces": [
+    "apps/api",
+    "apps/web",
+    "apps/dashboard",
+    "apps/mobile"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev:api": "npm run start:dev -w @sipcircle/api",
+    "dev:web": "npm run dev -w @sipcircle/web",
+    "dev:dashboard": "npm run dev -w @sipcircle/dashboard",
+    "dev:mobile": "npm run start -w @sipcircle/mobile",
+    "build": "npm run build -w @sipcircle/api && npm run build -w @sipcircle/web && npm run build -w @sipcircle/dashboard",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test -w @sipcircle/api",
+    "db:up": "docker compose up -d postgres redis",
+    "db:down": "docker compose down",
+    "db:migrate": "npm run db:migrate -w @sipcircle/api",
+    "db:seed": "npm run db:seed -w @sipcircle/api",
+    "db:reset": "npm run db:reset -w @sipcircle/api"
+  }
+}

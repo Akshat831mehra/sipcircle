@@ -1,0 +1,638 @@
+// SipCircle — Jaipur coffee membership platform
+// All monetary values are integer paise (₹1 = 100 paise).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  CAFE_OWNER
+  CAFE_STAFF
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum CafeStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum StaffRole {
+  MANAGER
+  BARISTA
+  REDEMPTION_ONLY
+}
+
+enum MenuCategory {
+  ESPRESSO
+  BREW
+  COLD_COFFEE
+  SIGNATURE
+  TEA
+  FOOD
+  DESSERT
+}
+
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  PAUSED
+}
+
+enum CreditTxnType {
+  GRANT
+  REDEEM
+  EXPIRE
+  ADJUST
+  REFUND
+}
+
+enum RedemptionStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+}
+
+enum PaymentStatus {
+  CREATED
+  PAID
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum SettlementStatus {
+  DRAFT
+  APPROVED
+  PAID
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+}
+
+enum NotificationAudience {
+  CUSTOMER
+  CAFE
+  ADMIN
+}
+
+enum OfferType {
+  PERCENT
+  FIXED
+}
+
+enum DocumentType {
+  FSSAI
+  GST
+  PAN
+  BANK_PROOF
+  SHOP_LICENSE
+}
+
+enum DocumentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+model User {
+  id           String    @id @default(cuid())
+  phone        String?   @unique
+  email        String?   @unique
+  passwordHash String?
+  name         String
+  avatarUrl    String?
+  roles        Role[]    @default([CUSTOMER])
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  profile        CustomerProfile?
+  ownedCafes     Cafe[]            @relation("CafeOwner")
+  staffOf        CafeStaff[]
+  refreshTokens  RefreshToken[]
+  subscriptions  Subscription[]
+  creditTxns     CreditTransaction[]
+  redemptions    Redemption[]
+  staffRedemptions Redemption[]    @relation("RedemptionStaff")
+  payments       Payment[]
+  reviews        Review[]
+  savedCafes     SavedCafe[]
+  notifications  Notification[]
+  supportTickets SupportTicket[]
+  auditLogs      AuditLog[]
+  salesRecorded  CafeSale[]        @relation("SaleRecorder")
+
+  @@index([roles])
+  @@index([createdAt])
+}
+
+model CustomerProfile {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  city           String   @default("Jaipur")
+  locality       String?
+  dateOfBirth    DateTime?
+  referralCode   String?  @unique
+  referredById   String?
+  pushToken      String?
+  marketingOptIn Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  userAgent String?
+  ip        String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model OtpChallenge {
+  id         String    @id @default(cuid())
+  phone      String
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  ip         String?
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, createdAt])
+}
+
+model Cafe {
+  id                      String     @id @default(cuid())
+  slug                    String     @unique
+  name                    String
+  tagline                 String?
+  description             String?
+  status                  CafeStatus @default(PENDING)
+  ownerId                 String
+  locality                String
+  address                 String
+  landmark                String?
+  latitude                Float?
+  longitude               Float?
+  phone                   String?
+  email                   String?
+  instagram               String?
+  gstNumber               String?
+  coverUrl                String?
+  images                  String[]   @default([])
+  amenities               String[]   @default([])
+  openingHours            Json?
+  ratingAvg               Float      @default(0)
+  ratingCount             Int        @default(0)
+  commissionBps           Int        @default(0)
+  defaultReimbursementPaise Int      @default(12000)
+  isFeatured              Boolean    @default(false)
+  approvedAt              DateTime?
+  createdAt               DateTime   @default(now())
+  updatedAt               DateTime   @updatedAt
+
+  owner       User             @relation("CafeOwner", fields: [ownerId], references: [id])
+  staff       CafeStaff[]
+  documents   CafeDocument[]
+  menuItems   MenuItem[]
+  redemptions Redemption[]
+  settlements Settlement[]
+  payouts     Payout[]
+  reviews     Review[]
+  offers      Offer[]
+  savedBy     SavedCafe[]
+  sales       CafeSale[]
+
+  @@index([locality, status])
+  @@index([status, isFeatured])
+  @@index([ownerId])
+}
+
+model CafeStaff {
+  id        String    @id @default(cuid())
+  cafeId    String
+  userId    String
+  role      StaffRole @default(REDEMPTION_ONLY)
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+
+  cafe Cafe @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([cafeId, userId])
+  @@index([userId])
+}
+
+model CafeDocument {
+  id         String         @id @default(cuid())
+  cafeId     String
+  type       DocumentType
+  fileUrl    String
+  status     DocumentStatus @default(PENDING)
+  notes      String?
+  reviewedAt DateTime?
+  createdAt  DateTime       @default(now())
+
+  cafe Cafe @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, status])
+}
+
+model MenuItem {
+  id                   String       @id @default(cuid())
+  cafeId               String
+  name                 String
+  description          String?
+  category             MenuCategory
+  pricePaise           Int
+  imageUrl             String?
+  isAvailable          Boolean      @default(true)
+  isMembershipEligible Boolean      @default(false)
+  reimbursementPaise   Int?
+  upgradePaise         Int          @default(0)
+  tags                 String[]     @default([])
+  sortOrder            Int          @default(0)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  cafe        Cafe         @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  redemptions Redemption[]
+  sales       CafeSale[]
+
+  @@unique([cafeId, name])
+  @@index([cafeId, isAvailable, category])
+  @@index([cafeId, isMembershipEligible])
+}
+
+model MembershipPlan {
+  id               String   @id @default(cuid())
+  slug             String   @unique
+  name             String
+  tagline          String?
+  pricePaise       Int
+  credits          Int
+  validityDays     Int      @default(30)
+  features         String[] @default([])
+  isActive         Boolean  @default(true)
+  sortOrder        Int      @default(0)
+  autoRenewAllowed Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  subscriptions Subscription[]
+  payments      Payment[]
+}
+
+model Subscription {
+  id              String             @id @default(cuid())
+  userId          String
+  planId          String
+  status          SubscriptionStatus @default(PENDING)
+  creditsGranted  Int
+  creditsRemaining Int
+  autoRenew       Boolean            @default(false)
+  cancelAtPeriodEnd Boolean          @default(false)
+  startsAt        DateTime?
+  endsAt          DateTime?
+  cancelledAt     DateTime?
+  cancelReason    String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  user        User                @relation(fields: [userId], references: [id])
+  plan        MembershipPlan      @relation(fields: [planId], references: [id])
+  creditTxns  CreditTransaction[]
+  redemptions Redemption[]
+  tokens      RedemptionToken[]
+  payments    Payment[]
+
+  @@index([userId, status])
+  @@index([status, endsAt])
+}
+
+model CreditTransaction {
+  id             String        @id @default(cuid())
+  subscriptionId String
+  userId         String
+  type           CreditTxnType
+  credits        Int
+  balanceAfter   Int
+  referenceType  String?
+  referenceId    String?
+  note           String?
+  createdAt      DateTime      @default(now())
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@index([subscriptionId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model RedemptionToken {
+  id             String           @id @default(cuid())
+  subscriptionId String
+  userId         String
+  cafeId         String?
+  menuItemId     String?
+  tokenHash      String           @unique
+  shortCode      String
+  status         RedemptionStatus @default(PENDING)
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  createdAt      DateTime         @default(now())
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  redemption   Redemption?
+
+  @@index([userId, createdAt])
+  @@index([status, expiresAt])
+}
+
+model Redemption {
+  id                String           @id @default(cuid())
+  publicId          String           @unique
+  tokenId           String           @unique
+  subscriptionId    String
+  userId            String
+  cafeId            String
+  menuItemId        String
+  staffId           String?
+  settlementId      String?
+  status            RedemptionStatus @default(CONFIRMED)
+  creditsUsed       Int              @default(1)
+  retailValuePaise  Int
+  reimbursementPaise Int
+  upgradePaise      Int              @default(0)
+  platformFeePaise  Int              @default(0)
+  idempotencyKey    String?          @unique
+  redeemedAt        DateTime         @default(now())
+  createdAt         DateTime         @default(now())
+
+  token        RedemptionToken @relation(fields: [tokenId], references: [id])
+  subscription Subscription    @relation(fields: [subscriptionId], references: [id])
+  user         User            @relation(fields: [userId], references: [id])
+  cafe         Cafe            @relation(fields: [cafeId], references: [id])
+  menuItem     MenuItem        @relation(fields: [menuItemId], references: [id])
+  staff        User?           @relation("RedemptionStaff", fields: [staffId], references: [id])
+  settlement   Settlement?     @relation(fields: [settlementId], references: [id])
+
+  @@index([cafeId, redeemedAt])
+  @@index([userId, redeemedAt])
+  @@index([subscriptionId])
+  @@index([settlementId])
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  userId            String
+  subscriptionId    String?
+  planId            String?
+  provider          String        @default("mock")
+  providerOrderId   String?
+  providerPaymentId String?       @unique
+  amountPaise       Int
+  feePaise          Int           @default(0)
+  taxPaise          Int           @default(0)
+  status            PaymentStatus @default(CREATED)
+  method            String?
+  idempotencyKey    String        @unique
+  notes             String?
+  paidAt            DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id])
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id])
+  plan         MembershipPlan? @relation(fields: [planId], references: [id])
+  refunds      Refund[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Refund {
+  id              String   @id @default(cuid())
+  paymentId       String
+  amountPaise     Int
+  reason          String?
+  status          String   @default("PENDING")
+  providerRefundId String?
+  createdAt       DateTime @default(now())
+  processedAt     DateTime?
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+}
+
+model Settlement {
+  id                    String           @id @default(cuid())
+  cafeId                String
+  periodStart           DateTime
+  periodEnd             DateTime
+  redemptionCount       Int
+  grossReimbursementPaise Int
+  commissionPaise       Int              @default(0)
+  adjustmentsPaise      Int              @default(0)
+  netPayoutPaise        Int
+  status                SettlementStatus @default(DRAFT)
+  notes                 String?
+  calculatedAt          DateTime         @default(now())
+  approvedAt            DateTime?
+  paidAt                DateTime?
+
+  cafe        Cafe         @relation(fields: [cafeId], references: [id])
+  redemptions Redemption[]
+  payouts     Payout[]
+
+  @@unique([cafeId, periodStart, periodEnd])
+  @@index([cafeId, status])
+}
+
+model Payout {
+  id           String       @id @default(cuid())
+  cafeId       String
+  settlementId String
+  amountPaise  Int
+  status       PayoutStatus @default(PENDING)
+  utr          String?
+  initiatedAt  DateTime?
+  paidAt       DateTime?
+  createdAt    DateTime     @default(now())
+
+  cafe       Cafe       @relation(fields: [cafeId], references: [id])
+  settlement Settlement @relation(fields: [settlementId], references: [id])
+
+  @@index([cafeId, status])
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  userId    String
+  cafeId    String
+  rating    Int
+  comment   String?
+  isVisible Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cafe Cafe @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, cafeId])
+  @@index([cafeId, isVisible])
+}
+
+model SavedCafe {
+  id        String   @id @default(cuid())
+  userId    String
+  cafeId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cafe Cafe @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, cafeId])
+}
+
+/// Add-on sales recorded at the counter (croissant, extra drink, dessert).
+model CafeSale {
+  id           String   @id @default(cuid())
+  cafeId       String
+  menuItemId   String?
+  redemptionId String?
+  amountPaise  Int
+  note         String?
+  recordedById String?
+  createdAt    DateTime @default(now())
+
+  cafe       Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  menuItem   MenuItem? @relation(fields: [menuItemId], references: [id])
+  recordedBy User?     @relation("SaleRecorder", fields: [recordedById], references: [id])
+
+  @@index([cafeId, createdAt])
+}
+
+model Offer {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  code        String?
+  type        OfferType @default(PERCENT)
+  value       Int
+  locality    String?
+  cafeId      String?
+  bannerUrl   String?
+  startsAt    DateTime  @default(now())
+  endsAt      DateTime?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  cafe Cafe? @relation(fields: [cafeId], references: [id])
+
+  @@index([isActive, startsAt])
+}
+
+model Notification {
+  id        String               @id @default(cuid())
+  userId    String?
+  audience  NotificationAudience @default(CUSTOMER)
+  title     String
+  body      String
+  data      Json?
+  readAt    DateTime?
+  createdAt DateTime             @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([audience, createdAt])
+}
+
+model SupportTicket {
+  id        String       @id @default(cuid())
+  userId    String?
+  name      String?
+  email     String?
+  phone     String?
+  subject   String
+  message   String
+  status    TicketStatus @default(OPEN)
+  priority  String       @default("NORMAL")
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([status, createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actorRole String?
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id])
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+model IdempotencyKey {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  scope     String
+  userId    String?
+  response  Json?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+}
+
+model WebhookEvent {
+  id          String    @id @default(cuid())
+  provider    String
+  eventId     String    @unique
+  payload     Json
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+}
